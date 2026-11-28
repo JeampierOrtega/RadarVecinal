@@ -10,7 +10,12 @@ DURACION_ALERTA = timedelta(minutes=30)
 
 
 class AlertaService:
-    """Alertas de barrio: un vecino activa una y el barrio queda 'EN ALERTA' 30 minutos."""
+    """Alertas de barrio: un vecino activa una y el barrio queda 'EN ALERTA' 30 minutos.
+
+    Cada activación se guarda como una fila nueva (historial). La regla de "una sola
+    alerta activa por barrio" se garantiza en `activar()` con un lock de asesoría
+    transaccional sobre el barrio y una comprobación dentro de la misma transacción.
+    """
 
     def __init__(self, repository: AlertaRepository | None = None) -> None:
         self._repository = repository or alerta_repository
@@ -23,17 +28,23 @@ class AlertaService:
         if usuario.id_barrio is None:
             raise SolicitudIncorrectaError("No tienes un barrio asignado.")
         ahora = datetime.now(UTC)
-        previa = self._repository.get(usuario.id_barrio)
-        if previa is not None and previa.expira > ahora:
-            return previa  # una alerta activa nunca se extiende: dura siempre 30 minutos
-        alerta = Alerta(
-            id=self._repository.siguiente_id(),
-            id_barrio=usuario.id_barrio,
-            inicio=ahora,
-            expira=ahora + DURACION_ALERTA,
-            id_usuario=usuario.id,
-        )
-        return self._repository.set(alerta)
+
+        # Todo en una transacción: el lock serializa a los vecinos del mismo barrio,
+        # la comprobación evita duplicados y la inserción deja el historial.
+        with self._repository.transaccion() as conn:
+            self._repository.bloquear_barrio(usuario.id_barrio, conn)
+            previa = self._repository.get(usuario.id_barrio, conn)
+            if previa is not None and previa.expira > ahora:
+                # Una alerta activa nunca se extiende: dura siempre 30 minutos.
+                return previa
+            alerta = Alerta(
+                id=self._repository.siguiente_id(conn),
+                id_barrio=usuario.id_barrio,
+                inicio=ahora,
+                expira=ahora + DURACION_ALERTA,
+                id_usuario=usuario.id,
+            )
+            return self._repository.set(alerta, conn)
 
     def cancelar(self, id_alerta: str, motivo: str) -> dict[str, str]:
         alerta = self._repository.get_por_id(id_alerta)

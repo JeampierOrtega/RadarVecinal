@@ -262,9 +262,11 @@ CODIGOS_INICIALES = [
 
 SQL_USUARIO = """
     INSERT INTO usuarios
-        (id, nombre, dni, correo, clave_hash, rol, id_barrio, estado, fecha_registro, institucion,
-         strikes, suspendido_hasta, motivo_sancion)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+        (id, nombre, dni, correo, clave_hash, id_rol, id_barrio, estado, fecha_registro,
+         institucion, strikes, suspendido_hasta, motivo_sancion)
+    VALUES (%s, %s, %s, %s, %s,
+            (SELECT id FROM roles WHERE nombre = %s),
+            %s, %s, %s, %s, %s, %s, %s)
     ON CONFLICT DO NOTHING
 """
 
@@ -283,9 +285,9 @@ SQL_VOTO = """
 
 SQL_INICIATIVA = """
     INSERT INTO iniciativas
-        (id, id_barrio, id_creador, titulo, descripcion, meta, estado,
+        (id, id_creador, titulo, descripcion, meta, estado,
          temperatura_al_cumplir)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s)
     ON CONFLICT (id) DO NOTHING
 """
 
@@ -297,9 +299,9 @@ SQL_PARTICIPANTE = """
 
 SQL_ACCION = """
     INSERT INTO acciones
-        (id, id_barrio, id_autoridad, institucion, tipo, titulo, descripcion,
+        (id, id_barrio, id_autoridad, tipo, titulo, descripcion,
          fecha, estado, fotos, id_reporte, fecha_registro, temperatura_al_completar)
-    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, '{}', NULL, %s, %s)
+    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, '{}', NULL, %s, %s)
     ON CONFLICT (id) DO NOTHING
 """
 
@@ -370,7 +372,13 @@ def _cargar_codigos_barrio(conn: Connection) -> None:
 def _vecinos(conn: Connection) -> list[dict]:
     """Ids y barrios de los vecinos, en orden natural (v1, v2, ..., v36)."""
     return conn.execute(
-        "SELECT id, id_barrio FROM usuarios WHERE rol = 'vecino' ORDER BY length(id), id"
+        """
+        SELECT u.id, u.id_barrio
+          FROM usuarios u
+          JOIN roles r ON r.id = u.id_rol
+         WHERE r.nombre = 'vecino'
+         ORDER BY length(u.id), u.id
+        """
     ).fetchall()
 
 
@@ -507,31 +515,71 @@ def _cargar_reportes(conn: Connection, ahora: datetime, barrios: list[Barrio]) -
     return contador
 
 
+def _creador_del_barrio(conn: Connection, id_barrio: str, preferido: str) -> str:
+    """Devuelve un vecino que viva en el barrio; conserva el preferido si ya vive allí."""
+    fila = conn.execute(
+        """
+        SELECT u.id
+          FROM usuarios u
+          JOIN roles r ON r.id = u.id_rol
+         WHERE u.id = %s AND u.id_barrio = %s AND r.nombre = 'vecino'
+        """,
+        (preferido, id_barrio),
+    ).fetchone()
+    if fila:
+        return fila["id"]
+
+    fila = conn.execute(
+        """
+        SELECT u.id
+          FROM usuarios u
+          JOIN roles r ON r.id = u.id_rol
+         WHERE u.id_barrio = %s AND r.nombre = 'vecino'
+         ORDER BY length(u.id), u.id
+         LIMIT 1
+        """,
+        (id_barrio,),
+    ).fetchone()
+    if fila is None:
+        raise RuntimeError(
+            f"No hay vecinos en el barrio {id_barrio} para crear la iniciativa demo."
+        )
+    logger.warning(
+        "Iniciativa demo: el creador %s no vive en %s; se usa %s",
+        preferido,
+        id_barrio,
+        fila["id"],
+    )
+    return fila["id"]
+
+
 def _cargar_iniciativas(conn: Connection) -> None:
     datos = [
         ("i1", "b1", "v1", "Ronda vecinal nocturna", "Turnos de vigilancia los fines de semana.", "20 vecinos inscritos", "En curso", 14, None),
         ("i2", "b2", "v2", "Pedido de alumbrado", "Solicitud formal de reparación de postes.", "100 firmas", "Cumplida", 112, 6.2),
         ("i3", "b3", "v3", "Alarma comunitaria", "Instalar alarma con botón en 10 casas.", "S/ 1500 recaudados", "Propuesta", 5, None),
-        ("i4", "b2", "v7", "Recuperación del parque", "Limpieza y actividades deportivas.", "3 jornadas", "En curso", 30, None),
-        ("i5", "b1", "v6", "Cámaras vecinales", "Propuesta descartada por presupuesto.", "4 cámaras", "Cancelada", 8, None),
-        ("i6", "b4", "v10", "Luz para Zona Monumental", "Cambio de luminarias en las calles altas.", "15 postes", "En curso", 27, None),
-        ("i7", "b6", "v18", "Vecinos en alerta", "Red de mensajes para avisos inmediatos.", "60 vecinos", "Propuesta", 12, None),
-        ("i8", "b7", "v21", "Cancha segura", "Recuperar la losa deportiva y cerrarla de noche.", "1 losa", "En curso", 41, None),
-        ("i9", "b8", "v24", "Botones de pánico", "Instalar botones en las esquinas con más robos.", "6 botones", "Propuesta", 9, None),
-        ("i10", "b9", "v27", "Huertos comunitarios", "Convertir un terreno baldío en huerto vecinal.", "1 terreno", "En curso", 23, None),
-        ("i11", "b6", "v30", "Muro y luces", "Cerrar el pasaje oscuro y colocar reflectores.", "80 metros", "Propuesta", 7, None),
-        ("i12", "b7", "v33", "Campaña de valores", "Talleres de convivencia para jóvenes.", "4 talleres", "Cumplida", 64, 12.8),
-        ("i13", "b9", "v36", "Jornada de limpieza", "Retirar basura acumulada en la quebrada.", "2 jornadas", "En curso", 35, None),
-        ("i14", "b5", "v15", "Feria de seguridad", "Feria informativa con Serenazgo y Policía.", "1 feria", "Cumplida", 90, 8.1),
-        ("i15", "b3", "v9", "Veredas iluminadas", "Mejorar veredas y alumbrado del ingreso.", "300 metros", "Propuesta", 18, None),
-        ("i16", "b1", "v3", "Directorio de emergencia", "Directorio de contactos útiles por manzana.", "1 directorio", "Cumplida", 48, 4.4),
+        ("i4", "b2", "v11", "Recuperación del parque", "Limpieza y actividades deportivas.", "3 jornadas", "En curso", 30, None),
+        ("i5", "b1", "v10", "Cámaras vecinales", "Propuesta descartada por presupuesto.", "4 cámaras", "Cancelada", 8, None),
+        ("i6", "b4", "v4", "Luz para Zona Monumental", "Cambio de luminarias en las calles altas.", "15 postes", "En curso", 27, None),
+        ("i7", "b6", "v6", "Vecinos en alerta", "Red de mensajes para avisos inmediatos.", "60 vecinos", "Propuesta", 12, None),
+        ("i8", "b7", "v7", "Cancha segura", "Recuperar la losa deportiva y cerrarla de noche.", "1 losa", "En curso", 41, None),
+        ("i9", "b8", "v8", "Botones de pánico", "Instalar botones en las esquinas con más robos.", "6 botones", "Propuesta", 9, None),
+        ("i10", "b9", "v9", "Huertos comunitarios", "Convertir un terreno baldío en huerto vecinal.", "1 terreno", "En curso", 23, None),
+        ("i11", "b6", "v15", "Muro y luces", "Cerrar el pasaje oscuro y colocar reflectores.", "80 metros", "Propuesta", 7, None),
+        ("i12", "b7", "v16", "Campaña de valores", "Talleres de convivencia para jóvenes.", "4 talleres", "Cumplida", 64, 12.8),
+        ("i13", "b9", "v18", "Jornada de limpieza", "Retirar basura acumulada en la quebrada.", "2 jornadas", "En curso", 35, None),
+        ("i14", "b5", "v5", "Feria de seguridad", "Feria informativa con Serenazgo y Policía.", "1 feria", "Cumplida", 90, 8.1),
+        ("i15", "b3", "v12", "Veredas iluminadas", "Mejorar veredas y alumbrado del ingreso.", "300 metros", "Propuesta", 18, None),
+        ("i16", "b1", "v19", "Directorio de emergencia", "Directorio de contactos útiles por manzana.", "1 directorio", "Cumplida", 48, 4.4),
     ]  # fmt: skip
 
     vecinos = [u["id"] for u in _vecinos(conn)]
     for id_, barrio, creador, titulo, descripcion, meta, estado, participantes, temp in datos:
+        # El barrio de la iniciativa es el del creador: nunca se guarda aparte.
+        creador = _creador_del_barrio(conn, barrio, creador)
         conn.execute(
             SQL_INICIATIVA,
-            (id_, barrio, creador, titulo, descripcion, meta, estado, temp),
+            (id_, creador, titulo, descripcion, meta, estado, temp),
         )
         # `participantes` se cuenta desde la tabla puente. Solo hay 36 vecinos, así que
         # los conteos de la demo se limitan a los participantes disponibles.
@@ -541,35 +589,35 @@ def _cargar_iniciativas(conn: Connection) -> None:
 
 def _cargar_acciones(conn: Connection, ahora: datetime) -> None:
     datos = [
-        ("a1", "b1", "m1", "Municipalidad", "Patrullaje de serenazgo", "Patrullaje reforzado", "Se incrementaron rondas de 18:00 a 02:00.", -2, "En ejecución", None),
-        ("a2", "b1", "m1", "Municipalidad", "Alumbrado", "Reparación de postes", "Se cambiaron 12 luminarias LED.", -6, "Completada", 9.1),
-        ("a3", "b2", "m1", "Municipalidad", "Otro", "Limpieza de terreno baldío", "Retiro de maleza y desmonte.", 3, "Planificada", None),
-        ("a4", "b3", "m1", "Municipalidad", "Patrullaje de serenazgo", "Punto fijo de serenazgo", "Unidad fija en la esquina del parque.", -1, "En ejecución", None),
-        ("a5", "b4", "m1", "Municipalidad", "Otro", "Instalación de cámara", "Cámara conectada a la central.", -15, "Completada", 8.4),
-        ("a6", "b5", "m1", "Municipalidad", "Campaña de prevención", "Charla de prevención", "Taller con las juntas vecinales.", 7, "Planificada", None),
-        ("a7", "b6", "m1", "Municipalidad", "Patrullaje de serenazgo", "Patrullaje disuasivo en Cajas Chico", "Rondas por las calles principales del sector.", -4, "En ejecución", None),
-        ("a8", "b7", "m1", "Municipalidad", "Alumbrado", "Reposición de luminarias en San Antonio", "Se repusieron 18 luminarias LED.", -9, "Completada", 26.4),
-        ("a9", "b9", "m1", "Municipalidad", "Campaña de prevención", "Feria de seguridad vecinal", "Feria informativa en la plaza del barrio.", 5, "Planificada", None),
-        ("a10", "b6", "m1", "Municipalidad", "Alumbrado", "Ampliación de red eléctrica", "Nuevos postes en el pasaje alto.", 8, "Planificada", None),
-        ("a11", "b9", "m1", "Municipalidad", "Otro", "Mantenimiento de cámaras", "Se repararon las cámaras de la avenida.", -20, "Completada", 41.2),
-        ("a12", "b5", "m1", "Municipalidad", "Patrullaje de serenazgo", "Refuerzo de vigilancia", "Patrulla adicional los fines de semana.", -2, "En ejecución", None),
-        ("a13", "b3", "m1", "Municipalidad", "Alumbrado", "Cambio de 20 luminarias", "Intervención completa en el sector.", -5, "Completada", 21.7),
-        ("a14", "b1", "m1", "Municipalidad", "Operativo con la policía", "Control de identidad", "Operativo conjunto en la avenida principal.", -8, "Completada", 14.3),
-        ("a15", "b2", "m1", "Municipalidad", "Campaña de prevención", "Taller para juntas vecinales", "Capacitación sobre rutas de denuncia.", 10, "Planificada", None),
-        ("a16", "b4", "m1", "Municipalidad", "Alumbrado", "Reparación de poste averiado", "El poste de la esquina ya está operativo.", -3, "En ejecución", None),
-        ("a17", "b8", "m1", "Municipalidad", "Operativo con la policía", "Operativo en Uñas", "Patrullaje conjunto en zonas críticas.", 2, "Planificada", None),
-        ("a18", "b8", "m1", "Municipalidad", "Otro", "Señalización de calles", "Nuevos letreros y señalética peatonal.", 12, "Planificada", None),
+        ("a1", "b1", "m1", "Patrullaje de serenazgo", "Patrullaje reforzado", "Se incrementaron rondas de 18:00 a 02:00.", -2, "En ejecución", None),
+        ("a2", "b1", "m1", "Alumbrado", "Reparación de postes", "Se cambiaron 12 luminarias LED.", -6, "Completada", 9.1),
+        ("a3", "b2", "m1", "Otro", "Limpieza de terreno baldío", "Retiro de maleza y desmonte.", 3, "Planificada", None),
+        ("a4", "b3", "m1", "Patrullaje de serenazgo", "Punto fijo de serenazgo", "Unidad fija en la esquina del parque.", -1, "En ejecución", None),
+        ("a5", "b4", "m1", "Otro", "Instalación de cámara", "Cámara conectada a la central.", -15, "Completada", 8.4),
+        ("a6", "b5", "m1", "Campaña de prevención", "Charla de prevención", "Taller con las juntas vecinales.", 7, "Planificada", None),
+        ("a7", "b6", "m1", "Patrullaje de serenazgo", "Patrullaje disuasivo en Cajas Chico", "Rondas por las calles principales del sector.", -4, "En ejecución", None),
+        ("a8", "b7", "m1", "Alumbrado", "Reposición de luminarias en San Antonio", "Se repusieron 18 luminarias LED.", -9, "Completada", 26.4),
+        ("a9", "b9", "m1", "Campaña de prevención", "Feria de seguridad vecinal", "Feria informativa en la plaza del barrio.", 5, "Planificada", None),
+        ("a10", "b6", "m1", "Alumbrado", "Ampliación de red eléctrica", "Nuevos postes en el pasaje alto.", 8, "Planificada", None),
+        ("a11", "b9", "m1", "Otro", "Mantenimiento de cámaras", "Se repararon las cámaras de la avenida.", -20, "Completada", 41.2),
+        ("a12", "b5", "m1", "Patrullaje de serenazgo", "Refuerzo de vigilancia", "Patrulla adicional los fines de semana.", -2, "En ejecución", None),
+        ("a13", "b3", "m1", "Alumbrado", "Cambio de 20 luminarias", "Intervención completa en el sector.", -5, "Completada", 21.7),
+        ("a14", "b1", "m1", "Operativo con la policía", "Control de identidad", "Operativo conjunto en la avenida principal.", -8, "Completada", 14.3),
+        ("a15", "b2", "m1", "Campaña de prevención", "Taller para juntas vecinales", "Capacitación sobre rutas de denuncia.", 10, "Planificada", None),
+        ("a16", "b4", "m1", "Alumbrado", "Reparación de poste averiado", "El poste de la esquina ya está operativo.", -3, "En ejecución", None),
+        ("a17", "b8", "m1", "Operativo con la policía", "Operativo en Uñas", "Patrullaje conjunto en zonas críticas.", 2, "Planificada", None),
+        ("a18", "b8", "m1", "Otro", "Señalización de calles", "Nuevos letreros y señalética peatonal.", 12, "Planificada", None),
     ]  # fmt: skip
-    for id_, barrio, autoridad, institucion, tipo, titulo, descripcion, dias, estado, temp in datos:
+    for id_, barrio, autoridad, tipo, titulo, descripcion, dias, estado, temp in datos:
         fecha = ahora + timedelta(days=dias)
         # `fecha_registro` se iguala a `fecha` (como en la demo original, donde era nula).
+        # La institución no se guarda: sale de `usuarios.institucion` de la autoridad.
         conn.execute(
             SQL_ACCION,
             (
                 id_,
                 barrio,
                 autoridad,
-                institucion,
                 tipo,
                 titulo,
                 descripcion,

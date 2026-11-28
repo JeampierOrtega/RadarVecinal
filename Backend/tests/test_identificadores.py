@@ -210,7 +210,8 @@ def test_alertas_generan_ids_al_consecutivos_distintos():
     repo = MagicMock()
     repo.get.return_value = None
     repo.siguiente_id = SecuenciaFalsa("al")
-    repo.set.side_effect = lambda a: a
+    repo.set.side_effect = lambda a, conn=None: a
+    repo.transaccion.return_value.__enter__.return_value = repo
 
     servicio = AlertaService(repository=repo)
 

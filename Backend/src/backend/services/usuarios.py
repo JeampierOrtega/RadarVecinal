@@ -1,8 +1,9 @@
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
 
 from backend.core.seguridad import hashear, verificar_clave
+from backend.repositories.alertas import AlertaRepository, alerta_repository
 from backend.repositories.barrios import BarrioRepository, barrio_repository
+from backend.repositories.iniciativas import IniciativaRepository, iniciativa_repository
 from backend.repositories.usuarios import UsuarioRepository, usuario_repository
 from backend.schemas.usuarios import (
     Login,
@@ -28,9 +29,13 @@ class UsuarioService:
         self,
         repository: UsuarioRepository | None = None,
         barrios: BarrioRepository | None = None,
+        iniciativas: IniciativaRepository | None = None,
+        alertas: AlertaRepository | None = None,
     ) -> None:
         self._repository = repository or usuario_repository
         self._barrios = barrios or barrio_repository
+        self._iniciativas = iniciativas or iniciativa_repository
+        self._alertas = alertas or alerta_repository
 
     # --- sesión ---
     def _verificar_sanciones(self, usuario: UsuarioDB) -> UsuarioDB:
@@ -137,6 +142,20 @@ class UsuarioService:
             raise AccesoDenegadoError("Solo puedes modificar tu propia cuenta.")
         if usuario.rol == "vecino" and self._barrios.get(datos.id_barrio) is None:
             raise SolicitudIncorrectaError("El barrio seleccionado no existe.")
+        if usuario.rol == "vecino" and datos.id_barrio != usuario.id_barrio:
+            # El barrio de las iniciativas y de las alertas se deriva del usuario:
+            # cambiarlo mientras hay iniciativas abiertas o una alerta activa las
+            # movería de barrio (o dejaría la alerta apuntando a otro).
+            if self._iniciativas.tiene_abiertas_de(usuario.id):
+                raise ConflictoError(
+                    "No puedes cambiar de barrio mientras tengas iniciativas en estado "
+                    "'Propuesta' o 'En curso'. Cancélalas o espera a que se cierren."
+                )
+            if self._alertas.tiene_activa_de(usuario.id):
+                raise ConflictoError(
+                    "No puedes cambiar de barrio mientras tengas una alerta activa. "
+                    "Espera a que expire (máximo 30 minutos)."
+                )
         cambios = {"nombre": datos.nombre}
         if usuario.rol == "vecino":
             cambios["id_barrio"] = datos.id_barrio

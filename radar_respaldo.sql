@@ -2,8 +2,6 @@
 -- PostgreSQL database dump
 --
 
-\restrict eCgp1N9fh5Jrf1AEH6h1cQ1sg98gkjDM0OY0ktlPQhMFM7htbyajOzt4KwvdDZk
-
 -- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
 -- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
 
@@ -21,23 +19,23 @@ SET row_security = off;
 
 ALTER TABLE IF EXISTS ONLY public.votos_reporte DROP CONSTRAINT IF EXISTS votos_reporte_id_usuario_fkey;
 ALTER TABLE IF EXISTS ONLY public.votos_reporte DROP CONSTRAINT IF EXISTS votos_reporte_id_reporte_fkey;
+ALTER TABLE IF EXISTS ONLY public.usuarios DROP CONSTRAINT IF EXISTS usuarios_id_rol_fkey;
 ALTER TABLE IF EXISTS ONLY public.usuarios DROP CONSTRAINT IF EXISTS usuarios_id_barrio_fkey;
 ALTER TABLE IF EXISTS ONLY public.reportes DROP CONSTRAINT IF EXISTS reportes_id_usuario_fkey;
 ALTER TABLE IF EXISTS ONLY public.reportes DROP CONSTRAINT IF EXISTS reportes_id_barrio_fkey;
 ALTER TABLE IF EXISTS ONLY public.noticias_leidas DROP CONSTRAINT IF EXISTS noticias_leidas_id_usuario_fkey;
 ALTER TABLE IF EXISTS ONLY public.noticias_leidas DROP CONSTRAINT IF EXISTS noticias_leidas_id_accion_fkey;
 ALTER TABLE IF EXISTS ONLY public.iniciativas DROP CONSTRAINT IF EXISTS iniciativas_id_creador_fkey;
-ALTER TABLE IF EXISTS ONLY public.iniciativas DROP CONSTRAINT IF EXISTS iniciativas_id_barrio_fkey;
 ALTER TABLE IF EXISTS ONLY public.iniciativa_participantes DROP CONSTRAINT IF EXISTS iniciativa_participantes_id_usuario_fkey;
 ALTER TABLE IF EXISTS ONLY public.iniciativa_participantes DROP CONSTRAINT IF EXISTS iniciativa_participantes_id_iniciativa_fkey;
+ALTER TABLE IF EXISTS ONLY public.acciones DROP CONSTRAINT IF EXISTS fk_acciones_reporte;
 ALTER TABLE IF EXISTS ONLY public.denuncias_reporte DROP CONSTRAINT IF EXISTS denuncias_reporte_id_usuario_fkey;
 ALTER TABLE IF EXISTS ONLY public.denuncias_reporte DROP CONSTRAINT IF EXISTS denuncias_reporte_id_reporte_fkey;
 ALTER TABLE IF EXISTS ONLY public.codigos_barrio DROP CONSTRAINT IF EXISTS codigos_barrio_id_barrio_fkey;
 ALTER TABLE IF EXISTS ONLY public.alertas DROP CONSTRAINT IF EXISTS alertas_id_usuario_fkey;
-ALTER TABLE IF EXISTS ONLY public.alertas DROP CONSTRAINT IF EXISTS alertas_id_barrio_fkey;
-ALTER TABLE IF EXISTS ONLY public.acciones DROP CONSTRAINT IF EXISTS acciones_id_reporte_fkey;
 ALTER TABLE IF EXISTS ONLY public.acciones DROP CONSTRAINT IF EXISTS acciones_id_barrio_fkey;
 ALTER TABLE IF EXISTS ONLY public.acciones DROP CONSTRAINT IF EXISTS acciones_id_autoridad_fkey;
+DROP INDEX IF EXISTS public.idx_usuarios_rol;
 DROP INDEX IF EXISTS public.idx_usuarios_estado;
 DROP INDEX IF EXISTS public.idx_usuarios_barrio;
 DROP INDEX IF EXISTS public.idx_reportes_usuario;
@@ -45,8 +43,9 @@ DROP INDEX IF EXISTS public.idx_reportes_fecha;
 DROP INDEX IF EXISTS public.idx_reportes_estado;
 DROP INDEX IF EXISTS public.idx_reportes_barrio;
 DROP INDEX IF EXISTS public.idx_iniciativas_creador;
-DROP INDEX IF EXISTS public.idx_iniciativas_barrio;
 DROP INDEX IF EXISTS public.idx_codigos_barrio_barrio;
+DROP INDEX IF EXISTS public.idx_alertas_usuario;
+DROP INDEX IF EXISTS public.idx_alertas_expira;
 DROP INDEX IF EXISTS public.idx_acciones_reporte;
 DROP INDEX IF EXISTS public.idx_acciones_estado;
 DROP INDEX IF EXISTS public.idx_acciones_barrio;
@@ -54,6 +53,9 @@ ALTER TABLE IF EXISTS ONLY public.votos_reporte DROP CONSTRAINT IF EXISTS votos_
 ALTER TABLE IF EXISTS ONLY public.usuarios DROP CONSTRAINT IF EXISTS usuarios_pkey;
 ALTER TABLE IF EXISTS ONLY public.usuarios DROP CONSTRAINT IF EXISTS usuarios_dni_key;
 ALTER TABLE IF EXISTS ONLY public.usuarios DROP CONSTRAINT IF EXISTS usuarios_correo_key;
+ALTER TABLE IF EXISTS ONLY public.reportes DROP CONSTRAINT IF EXISTS uq_reportes_id_barrio;
+ALTER TABLE IF EXISTS ONLY public.roles DROP CONSTRAINT IF EXISTS roles_pkey;
+ALTER TABLE IF EXISTS ONLY public.roles DROP CONSTRAINT IF EXISTS roles_nombre_key;
 ALTER TABLE IF EXISTS ONLY public.reportes DROP CONSTRAINT IF EXISTS reportes_pkey;
 ALTER TABLE IF EXISTS ONLY public.noticias_leidas DROP CONSTRAINT IF EXISTS noticias_leidas_pkey;
 ALTER TABLE IF EXISTS ONLY public.iniciativas DROP CONSTRAINT IF EXISTS iniciativas_pkey;
@@ -64,7 +66,6 @@ ALTER TABLE IF EXISTS ONLY public.codigos_barrio DROP CONSTRAINT IF EXISTS codig
 ALTER TABLE IF EXISTS ONLY public.barrios DROP CONSTRAINT IF EXISTS barrios_pkey;
 ALTER TABLE IF EXISTS ONLY public.barrios DROP CONSTRAINT IF EXISTS barrios_nombre_key;
 ALTER TABLE IF EXISTS ONLY public.alertas DROP CONSTRAINT IF EXISTS alertas_pkey;
-ALTER TABLE IF EXISTS ONLY public.alertas DROP CONSTRAINT IF EXISTS alertas_id_barrio_key;
 ALTER TABLE IF EXISTS ONLY public.acciones DROP CONSTRAINT IF EXISTS acciones_pkey;
 DROP VIEW IF EXISTS public.v_usuarios;
 DROP VIEW IF EXISTS public.v_resumen_barrios;
@@ -81,6 +82,7 @@ DROP SEQUENCE IF EXISTS public.seq_reportes;
 DROP SEQUENCE IF EXISTS public.seq_iniciativas;
 DROP SEQUENCE IF EXISTS public.seq_alertas;
 DROP SEQUENCE IF EXISTS public.seq_acciones;
+DROP TABLE IF EXISTS public.roles;
 DROP TABLE IF EXISTS public.reportes;
 DROP TABLE IF EXISTS public.noticias_leidas;
 DROP TABLE IF EXISTS public.iniciativas;
@@ -102,7 +104,6 @@ CREATE TABLE public.acciones (
     id text NOT NULL,
     id_barrio text NOT NULL,
     id_autoridad text NOT NULL,
-    institucion text NOT NULL,
     tipo text NOT NULL,
     titulo character varying(100) NOT NULL,
     descripcion character varying(400) NOT NULL,
@@ -126,8 +127,7 @@ CREATE TABLE public.acciones (
 
 CREATE TABLE public.alertas (
     id text NOT NULL,
-    id_barrio text NOT NULL,
-    id_usuario text,
+    id_usuario text NOT NULL,
     inicio timestamp with time zone NOT NULL,
     expira timestamp with time zone NOT NULL,
     CONSTRAINT alertas_check CHECK ((expira > inicio))
@@ -187,7 +187,6 @@ CREATE TABLE public.iniciativa_participantes (
 
 CREATE TABLE public.iniciativas (
     id text NOT NULL,
-    id_barrio text NOT NULL,
     id_creador text NOT NULL,
     titulo character varying(100) NOT NULL,
     descripcion character varying(400) NOT NULL,
@@ -234,6 +233,16 @@ CREATE TABLE public.reportes (
     CONSTRAINT reportes_lat_check CHECK (((lat >= ('-90'::integer)::double precision) AND (lat <= (90)::double precision))),
     CONSTRAINT reportes_lng_check CHECK (((lng >= ('-180'::integer)::double precision) AND (lng <= (180)::double precision))),
     CONSTRAINT reportes_tipo_check CHECK ((tipo = ANY (ARRAY['asalto_robo'::text, 'pandillaje'::text, 'alcohol_drogas'::text, 'falta_alumbrado'::text, 'actividad_sospechosa'::text, 'otro'::text])))
+);
+
+
+--
+-- Name: roles; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.roles (
+    id smallint NOT NULL,
+    nombre text NOT NULL
 );
 
 
@@ -319,7 +328,7 @@ CREATE TABLE public.usuarios (
     dni character(8) NOT NULL,
     correo text NOT NULL,
     clave_hash text NOT NULL,
-    rol text NOT NULL,
+    id_rol smallint NOT NULL,
     id_barrio text,
     estado text DEFAULT 'Pendiente'::text NOT NULL,
     strikes smallint DEFAULT 0 NOT NULL,
@@ -331,7 +340,6 @@ CREATE TABLE public.usuarios (
     CONSTRAINT usuarios_dni_check CHECK ((dni ~ '^[0-9]{8}$'::text)),
     CONSTRAINT usuarios_estado_check CHECK ((estado = ANY (ARRAY['Pendiente'::text, 'Verificado'::text, 'Rechazado'::text, 'Suspendido'::text, 'Baneado'::text]))),
     CONSTRAINT usuarios_nombre_check CHECK ((char_length((nombre)::text) >= 3)),
-    CONSTRAINT usuarios_rol_check CHECK ((rol = ANY (ARRAY['vecino'::text, 'municipalidad'::text]))),
     CONSTRAINT usuarios_strikes_check CHECK ((strikes >= 0))
 );
 
@@ -347,13 +355,14 @@ CREATE VIEW public.v_acciones AS
     a.tipo,
     a.titulo,
     a.estado,
-    a.institucion,
+    COALESCE(u.institucion, 'Municipalidad'::text) AS institucion,
     a.id_reporte,
     cardinality(a.fotos) AS num_fotos,
     a.temperatura_al_completar,
     a.fecha_registro
-   FROM (public.acciones a
+   FROM ((public.acciones a
      JOIN public.barrios b ON ((b.id = a.id_barrio)))
+     JOIN public.usuarios u ON ((u.id = a.id_autoridad)))
   ORDER BY a.fecha DESC;
 
 
@@ -371,8 +380,8 @@ CREATE VIEW public.v_alertas_activas AS
     u.nombre AS autor_nombre,
     u.dni AS autor_dni
    FROM ((public.alertas a
-     JOIN public.barrios b ON ((b.id = a.id_barrio)))
-     LEFT JOIN public.usuarios u ON ((u.id = a.id_usuario)))
+     JOIN public.usuarios u ON ((u.id = a.id_usuario)))
+     LEFT JOIN public.barrios b ON ((b.id = u.id_barrio)))
   WHERE (a.expira > now())
   ORDER BY a.expira;
 
@@ -395,6 +404,10 @@ CREATE TABLE public.votos_reporte (
 --
 
 CREATE VIEW public.v_conteo_tablas AS
+ SELECT 'roles'::text AS tabla,
+    count(*) AS filas
+   FROM public.roles
+UNION ALL
  SELECT 'barrios'::text AS tabla,
     count(*) AS filas
    FROM public.barrios
@@ -457,8 +470,8 @@ CREATE VIEW public.v_iniciativas AS
     i.temperatura_al_cumplir,
     i.fecha_creacion
    FROM ((public.iniciativas i
-     JOIN public.barrios b ON ((b.id = i.id_barrio)))
      JOIN public.usuarios u ON ((u.id = i.id_creador)))
+     LEFT JOIN public.barrios b ON ((b.id = u.id_barrio)))
   ORDER BY i.fecha_creacion DESC;
 
 
@@ -500,8 +513,9 @@ CREATE VIEW public.v_resumen_barrios AS
  SELECT id,
     nombre AS barrio,
     ( SELECT count(*) AS count
-           FROM public.usuarios u
-          WHERE ((u.id_barrio = b.id) AND (u.rol = 'vecino'::text))) AS vecinos,
+           FROM (public.usuarios u
+             JOIN public.roles r ON ((r.id = u.id_rol)))
+          WHERE ((u.id_barrio = b.id) AND (r.nombre = 'vecino'::text))) AS vecinos,
     ( SELECT count(*) AS count
            FROM public.reportes r
           WHERE (r.id_barrio = b.id)) AS reportes,
@@ -512,8 +526,9 @@ CREATE VIEW public.v_resumen_barrios AS
            FROM public.acciones a
           WHERE (a.id_barrio = b.id)) AS acciones,
     ( SELECT count(*) AS count
-           FROM public.iniciativas i
-          WHERE (i.id_barrio = b.id)) AS iniciativas
+           FROM (public.iniciativas i
+             JOIN public.usuarios u ON ((u.id = i.id_creador)))
+          WHERE (u.id_barrio = b.id)) AS iniciativas
    FROM public.barrios b
   ORDER BY (length(id)), id;
 
@@ -527,7 +542,7 @@ CREATE VIEW public.v_usuarios AS
     u.nombre,
     u.dni,
     u.correo,
-    u.rol,
+    r.nombre AS rol,
     u.estado,
     u.strikes,
     u.suspendido_hasta,
@@ -535,7 +550,8 @@ CREATE VIEW public.v_usuarios AS
     b.nombre AS barrio,
     u.institucion,
     u.fecha_registro
-   FROM (public.usuarios u
+   FROM ((public.usuarios u
+     JOIN public.roles r ON ((r.id = u.id_rol)))
      LEFT JOIN public.barrios b ON ((b.id = u.id_barrio)))
   ORDER BY u.fecha_registro DESC;
 
@@ -544,24 +560,24 @@ CREATE VIEW public.v_usuarios AS
 -- Data for Name: acciones; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.acciones VALUES ('a2', 'b1', 'm1', 'Municipalidad', 'Alumbrado', 'Reparación de postes', 'Se cambiaron 12 luminarias LED.', '2026-11-18 01:45:40.596354+00', 'Completada', '{}', NULL, '2026-11-18 01:45:40.596354+00', 9.1);
-INSERT INTO public.acciones VALUES ('a3', 'b2', 'm1', 'Municipalidad', 'Otro', 'Limpieza de terreno baldío', 'Retiro de maleza y desmonte.', '2026-11-27 01:45:40.596354+00', 'Planificada', '{}', NULL, '2026-11-27 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a5', 'b4', 'm1', 'Municipalidad', 'Otro', 'Instalación de cámara', 'Cámara conectada a la central.', '2026-11-09 01:45:40.596354+00', 'Completada', '{}', NULL, '2026-11-09 01:45:40.596354+00', 8.4);
-INSERT INTO public.acciones VALUES ('a6', 'b5', 'm1', 'Municipalidad', 'Campaña de prevención', 'Charla de prevención', 'Taller con las juntas vecinales.', '2026-12-01 01:45:40.596354+00', 'Planificada', '{}', NULL, '2026-12-01 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a9', 'b9', 'm1', 'Municipalidad', 'Campaña de prevención', 'Feria de seguridad vecinal', 'Feria informativa en la plaza del barrio.', '2026-11-29 01:45:40.596354+00', 'Planificada', '{}', NULL, '2026-11-29 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a10', 'b6', 'm1', 'Municipalidad', 'Alumbrado', 'Ampliación de red eléctrica', 'Nuevos postes en el pasaje alto.', '2026-12-02 01:45:40.596354+00', 'Planificada', '{}', NULL, '2026-12-02 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a11', 'b9', 'm1', 'Municipalidad', 'Otro', 'Mantenimiento de cámaras', 'Se repararon las cámaras de la avenida.', '2026-11-04 01:45:40.596354+00', 'Completada', '{}', NULL, '2026-11-04 01:45:40.596354+00', 41.2);
-INSERT INTO public.acciones VALUES ('a13', 'b3', 'm1', 'Municipalidad', 'Alumbrado', 'Cambio de 20 luminarias', 'Intervención completa en el sector.', '2026-11-19 01:45:40.596354+00', 'Completada', '{}', NULL, '2026-11-19 01:45:40.596354+00', 21.7);
-INSERT INTO public.acciones VALUES ('a14', 'b1', 'm1', 'Municipalidad', 'Operativo con la policía', 'Control de identidad', 'Operativo conjunto en la avenida principal.', '2026-11-16 01:45:40.596354+00', 'Completada', '{}', NULL, '2026-11-16 01:45:40.596354+00', 14.3);
-INSERT INTO public.acciones VALUES ('a15', 'b2', 'm1', 'Municipalidad', 'Campaña de prevención', 'Taller para juntas vecinales', 'Capacitación sobre rutas de denuncia.', '2026-12-04 01:45:40.596354+00', 'Planificada', '{}', NULL, '2026-12-04 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a18', 'b8', 'm1', 'Municipalidad', 'Otro', 'Señalización de calles', 'Nuevos letreros y señalética peatonal.', '2026-12-06 01:45:40.596354+00', 'Planificada', '{}', NULL, '2026-12-06 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a8', 'b7', 'm1', 'Municipalidad', 'Alumbrado', 'Reposición de luminarias en San Antonio', 'Se repusieron 18 luminarias LED.', '2026-11-15 01:45:40.596354+00', 'Completada', '{}', NULL, '2026-11-15 01:45:40.596354+00', 26.4);
-INSERT INTO public.acciones VALUES ('a1', 'b1', 'm1', 'Municipalidad', 'Patrullaje de serenazgo', 'Patrullaje reforzado', 'Se incrementaron rondas de 18:00 a 02:00.', '2026-11-22 01:45:40.596354+00', 'En ejecución', '{}', 'r1', '2026-11-22 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a4', 'b3', 'm1', 'Municipalidad', 'Patrullaje de serenazgo', 'Punto fijo de serenazgo', 'Unidad fija en la esquina del parque.', '2026-11-23 01:45:40.596354+00', 'En ejecución', '{}', 'r25', '2026-11-23 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a7', 'b6', 'm1', 'Municipalidad', 'Patrullaje de serenazgo', 'Patrullaje disuasivo en Cajas Chico', 'Rondas por las calles principales del sector.', '2026-11-20 01:45:40.596354+00', 'En ejecución', '{}', 'r68', '2026-11-20 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a12', 'b5', 'm1', 'Municipalidad', 'Patrullaje de serenazgo', 'Refuerzo de vigilancia', 'Patrulla adicional los fines de semana.', '2026-11-22 01:45:40.596354+00', 'En ejecución', '{}', 'r52', '2026-11-22 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a16', 'b4', 'm1', 'Municipalidad', 'Alumbrado', 'Reparación de poste averiado', 'El poste de la esquina ya está operativo.', '2026-11-21 01:45:40.596354+00', 'En ejecución', '{}', 'r42', '2026-11-21 01:45:40.596354+00', NULL);
-INSERT INTO public.acciones VALUES ('a17', 'b8', 'm1', 'Municipalidad', 'Operativo con la policía', 'Operativo en Uñas', 'Patrullaje conjunto en zonas críticas.', '2026-11-26 01:45:40.596354+00', 'Planificada', '{}', 'r90', '2026-11-26 01:45:40.596354+00', NULL);
+INSERT INTO public.acciones VALUES ('a2', 'b1', 'm1', 'Alumbrado', 'Reparación de postes', 'Se cambiaron 12 luminarias LED.', '2026-11-22 02:41:57.607898+00', 'Completada', '{}', NULL, '2026-11-22 02:41:57.607898+00', 9.1);
+INSERT INTO public.acciones VALUES ('a3', 'b2', 'm1', 'Otro', 'Limpieza de terreno baldío', 'Retiro de maleza y desmonte.', '2026-12-01 02:41:57.607898+00', 'Planificada', '{}', NULL, '2026-12-01 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a5', 'b4', 'm1', 'Otro', 'Instalación de cámara', 'Cámara conectada a la central.', '2026-11-13 02:41:57.607898+00', 'Completada', '{}', NULL, '2026-11-13 02:41:57.607898+00', 8.4);
+INSERT INTO public.acciones VALUES ('a6', 'b5', 'm1', 'Campaña de prevención', 'Charla de prevención', 'Taller con las juntas vecinales.', '2026-12-05 02:41:57.607898+00', 'Planificada', '{}', NULL, '2026-12-05 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a9', 'b9', 'm1', 'Campaña de prevención', 'Feria de seguridad vecinal', 'Feria informativa en la plaza del barrio.', '2026-12-03 02:41:57.607898+00', 'Planificada', '{}', NULL, '2026-12-03 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a10', 'b6', 'm1', 'Alumbrado', 'Ampliación de red eléctrica', 'Nuevos postes en el pasaje alto.', '2026-12-06 02:41:57.607898+00', 'Planificada', '{}', NULL, '2026-12-06 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a11', 'b9', 'm1', 'Otro', 'Mantenimiento de cámaras', 'Se repararon las cámaras de la avenida.', '2026-11-08 02:41:57.607898+00', 'Completada', '{}', NULL, '2026-11-08 02:41:57.607898+00', 41.2);
+INSERT INTO public.acciones VALUES ('a13', 'b3', 'm1', 'Alumbrado', 'Cambio de 20 luminarias', 'Intervención completa en el sector.', '2026-11-23 02:41:57.607898+00', 'Completada', '{}', NULL, '2026-11-23 02:41:57.607898+00', 21.7);
+INSERT INTO public.acciones VALUES ('a14', 'b1', 'm1', 'Operativo con la policía', 'Control de identidad', 'Operativo conjunto en la avenida principal.', '2026-11-20 02:41:57.607898+00', 'Completada', '{}', NULL, '2026-11-20 02:41:57.607898+00', 14.3);
+INSERT INTO public.acciones VALUES ('a15', 'b2', 'm1', 'Campaña de prevención', 'Taller para juntas vecinales', 'Capacitación sobre rutas de denuncia.', '2026-12-08 02:41:57.607898+00', 'Planificada', '{}', NULL, '2026-12-08 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a18', 'b8', 'm1', 'Otro', 'Señalización de calles', 'Nuevos letreros y señalética peatonal.', '2026-12-10 02:41:57.607898+00', 'Planificada', '{}', NULL, '2026-12-10 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a8', 'b7', 'm1', 'Alumbrado', 'Reposición de luminarias en San Antonio', 'Se repusieron 18 luminarias LED.', '2026-11-19 02:41:57.607898+00', 'Completada', '{}', NULL, '2026-11-19 02:41:57.607898+00', 26.4);
+INSERT INTO public.acciones VALUES ('a1', 'b1', 'm1', 'Patrullaje de serenazgo', 'Patrullaje reforzado', 'Se incrementaron rondas de 18:00 a 02:00.', '2026-11-26 02:41:57.607898+00', 'En ejecución', '{}', 'r1', '2026-11-26 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a4', 'b3', 'm1', 'Patrullaje de serenazgo', 'Punto fijo de serenazgo', 'Unidad fija en la esquina del parque.', '2026-11-27 02:41:57.607898+00', 'En ejecución', '{}', 'r25', '2026-11-27 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a7', 'b6', 'm1', 'Patrullaje de serenazgo', 'Patrullaje disuasivo en Cajas Chico', 'Rondas por las calles principales del sector.', '2026-11-24 02:41:57.607898+00', 'En ejecución', '{}', 'r68', '2026-11-24 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a12', 'b5', 'm1', 'Patrullaje de serenazgo', 'Refuerzo de vigilancia', 'Patrulla adicional los fines de semana.', '2026-11-26 02:41:57.607898+00', 'En ejecución', '{}', 'r52', '2026-11-26 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a16', 'b4', 'm1', 'Alumbrado', 'Reparación de poste averiado', 'El poste de la esquina ya está operativo.', '2026-11-25 02:41:57.607898+00', 'En ejecución', '{}', 'r42', '2026-11-25 02:41:57.607898+00', NULL);
+INSERT INTO public.acciones VALUES ('a17', 'b8', 'm1', 'Operativo con la policía', 'Operativo en Uñas', 'Patrullaje conjunto en zonas críticas.', '2026-11-30 02:41:57.607898+00', 'Planificada', '{}', 'r90', '2026-11-30 02:41:57.607898+00', NULL);
 
 
 --
@@ -610,425 +626,422 @@ INSERT INTO public.codigos_barrio VALUES ('c_b9', 'b9', 'CHORRILLOS-2026', true,
 -- Data for Name: iniciativa_participantes; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v24', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v25', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v26', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v27', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v28', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v29', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v30', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v31', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v32', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v33', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v34', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v35', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v36', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v37', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v38', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v39', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v40', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v24', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v25', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v26', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v27', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v28', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v29', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v30', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v24', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v25', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v26', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v27', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v24', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v25', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v26', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v27', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v28', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v29', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v30', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v31', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v32', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v33', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v34', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v35', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v36', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v37', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v38', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v39', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v40', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v24', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v25', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v26', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v27', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v28', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v29', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v30', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v31', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v32', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v33', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v34', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v35', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v36', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v37', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v38', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v39', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v40', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v24', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v25', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v26', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v27', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v28', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v29', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v30', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v31', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v32', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v33', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v34', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v35', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v24', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v25', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v26', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v27', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v28', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v29', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v30', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v31', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v32', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v33', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v34', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v35', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v36', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v37', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v38', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v39', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v40', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v1', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v2', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v3', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v4', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v5', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v6', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v7', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v8', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v9', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v10', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v11', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v12', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v13', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v14', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v15', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v16', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v17', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v18', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v19', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v20', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v21', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v22', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v23', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v24', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v25', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v26', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v27', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v28', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v29', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v30', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v31', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v32', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v33', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v34', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v35', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v36', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v37', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v38', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v39', '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v40', '2026-11-24 01:45:40.600418+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i1', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v24', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v25', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v26', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v27', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v28', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v29', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v30', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v31', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v32', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v33', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v34', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v35', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v36', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v37', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v38', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v39', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i2', 'v40', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i3', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v24', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v25', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v26', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v27', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v28', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v29', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i4', 'v30', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i5', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v24', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v25', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v26', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i6', 'v27', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i7', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v24', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v25', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v26', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v27', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v28', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v29', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v30', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v31', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v32', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v33', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v34', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v35', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v36', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v37', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v38', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v39', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i8', 'v40', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i9', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i10', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i11', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v24', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v25', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v26', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v27', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v28', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v29', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v30', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v31', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v32', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v33', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v34', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v35', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v36', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v37', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v38', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v39', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i12', 'v40', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v24', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v25', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v26', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v27', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v28', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v29', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v30', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v31', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v32', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v33', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v34', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i13', 'v35', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v24', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v25', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v26', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v27', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v28', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v29', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v30', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v31', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v32', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v33', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v34', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v35', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v36', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v37', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v38', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v39', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i14', 'v40', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i15', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v1', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v2', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v3', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v4', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v5', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v6', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v7', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v8', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v9', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v10', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v11', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v12', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v13', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v14', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v15', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v16', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v17', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v18', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v19', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v20', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v21', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v22', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v23', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v24', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v25', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v26', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v27', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v28', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v29', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v30', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v31', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v32', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v33', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v34', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v35', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v36', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v37', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v38', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v39', '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativa_participantes VALUES ('i16', 'v40', '2026-11-28 02:41:57.607507+00');
 
 
 --
 -- Data for Name: iniciativas; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.iniciativas VALUES ('i1', 'b1', 'v1', 'Ronda vecinal nocturna', 'Turnos de vigilancia los fines de semana.', '20 vecinos inscritos', 'En curso', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i2', 'b2', 'v2', 'Pedido de alumbrado', 'Solicitud formal de reparación de postes.', '100 firmas', 'Cumplida', 6.2, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i3', 'b3', 'v3', 'Alarma comunitaria', 'Instalar alarma con botón en 10 casas.', 'S/ 1500 recaudados', 'Propuesta', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i4', 'b2', 'v7', 'Recuperación del parque', 'Limpieza y actividades deportivas.', '3 jornadas', 'En curso', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i5', 'b1', 'v6', 'Cámaras vecinales', 'Propuesta descartada por presupuesto.', '4 cámaras', 'Cancelada', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i7', 'b6', 'v18', 'Vecinos en alerta', 'Red de mensajes para avisos inmediatos.', '60 vecinos', 'Propuesta', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i8', 'b7', 'v21', 'Cancha segura', 'Recuperar la losa deportiva y cerrarla de noche.', '1 losa', 'En curso', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i9', 'b8', 'v24', 'Botones de pánico', 'Instalar botones en las esquinas con más robos.', '6 botones', 'Propuesta', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i10', 'b9', 'v27', 'Huertos comunitarios', 'Convertir un terreno baldío en huerto vecinal.', '1 terreno', 'En curso', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i11', 'b6', 'v30', 'Muro y luces', 'Cerrar el pasaje oscuro y colocar reflectores.', '80 metros', 'Propuesta', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i12', 'b7', 'v33', 'Campaña de valores', 'Talleres de convivencia para jóvenes.', '4 talleres', 'Cumplida', 12.8, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i13', 'b9', 'v36', 'Jornada de limpieza', 'Retirar basura acumulada en la quebrada.', '2 jornadas', 'En curso', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i14', 'b5', 'v15', 'Feria de seguridad', 'Feria informativa con Serenazgo y Policía.', '1 feria', 'Cumplida', 8.1, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i15', 'b3', 'v9', 'Veredas iluminadas', 'Mejorar veredas y alumbrado del ingreso.', '300 metros', 'Propuesta', NULL, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i16', 'b1', 'v3', 'Directorio de emergencia', 'Directorio de contactos útiles por manzana.', '1 directorio', 'Cumplida', 4.4, '2026-11-24 01:45:40.600418+00');
-INSERT INTO public.iniciativas VALUES ('i6', 'b4', 'v10', 'Luz para Zona Monumental', 'Cambio de luminarias en las calles altas.', '15 postes', 'En curso', NULL, '2026-11-24 01:45:40.600418+00');
+INSERT INTO public.iniciativas VALUES ('i1', 'v1', 'Ronda vecinal nocturna', 'Turnos de vigilancia los fines de semana.', '20 vecinos inscritos', 'En curso', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i2', 'v2', 'Pedido de alumbrado', 'Solicitud formal de reparación de postes.', '100 firmas', 'Cumplida', 6.2, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i3', 'v3', 'Alarma comunitaria', 'Instalar alarma con botón en 10 casas.', 'S/ 1500 recaudados', 'Propuesta', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i4', 'v11', 'Recuperación del parque', 'Limpieza y actividades deportivas.', '3 jornadas', 'En curso', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i5', 'v10', 'Cámaras vecinales', 'Propuesta descartada por presupuesto.', '4 cámaras', 'Cancelada', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i7', 'v6', 'Vecinos en alerta', 'Red de mensajes para avisos inmediatos.', '60 vecinos', 'Propuesta', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i8', 'v7', 'Cancha segura', 'Recuperar la losa deportiva y cerrarla de noche.', '1 losa', 'En curso', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i9', 'v8', 'Botones de pánico', 'Instalar botones en las esquinas con más robos.', '6 botones', 'Propuesta', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i10', 'v9', 'Huertos comunitarios', 'Convertir un terreno baldío en huerto vecinal.', '1 terreno', 'En curso', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i11', 'v15', 'Muro y luces', 'Cerrar el pasaje oscuro y colocar reflectores.', '80 metros', 'Propuesta', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i12', 'v16', 'Campaña de valores', 'Talleres de convivencia para jóvenes.', '4 talleres', 'Cumplida', 12.8, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i13', 'v18', 'Jornada de limpieza', 'Retirar basura acumulada en la quebrada.', '2 jornadas', 'En curso', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i14', 'v5', 'Feria de seguridad', 'Feria informativa con Serenazgo y Policía.', '1 feria', 'Cumplida', 8.1, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i15', 'v12', 'Veredas iluminadas', 'Mejorar veredas y alumbrado del ingreso.', '300 metros', 'Propuesta', NULL, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i16', 'v19', 'Directorio de emergencia', 'Directorio de contactos útiles por manzana.', '1 directorio', 'Cumplida', 4.4, '2026-11-28 02:41:57.607507+00');
+INSERT INTO public.iniciativas VALUES ('i6', 'v4', 'Luz para Zona Monumental', 'Cambio de luminarias en las calles altas.', '15 postes', 'En curso', NULL, '2026-11-28 02:41:57.607507+00');
 
 
 --
 -- Data for Name: noticias_leidas; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.noticias_leidas VALUES ('v1', 'a2', '2026-11-24 21:16:25.406758+00');
-INSERT INTO public.noticias_leidas VALUES ('v1', 'a14', '2026-11-24 21:16:25.406758+00');
-INSERT INTO public.noticias_leidas VALUES ('v1', 'a1', '2026-11-24 21:16:25.406758+00');
 
 
 --
@@ -1143,50 +1156,58 @@ INSERT INTO public.reportes VALUES ('r105', 'v18', 'b9', -12.047335, -75.1933, '
 
 
 --
+-- Data for Name: roles; Type: TABLE DATA; Schema: public; Owner: -
+--
+
+INSERT INTO public.roles VALUES (1, 'vecino');
+INSERT INTO public.roles VALUES (2, 'municipalidad');
+
+
+--
 -- Data for Name: usuarios; Type: TABLE DATA; Schema: public; Owner: -
 --
 
-INSERT INTO public.usuarios VALUES ('v1', 'Rosa Quispe', '40000001', 'vecino@barrio.com', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b1', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v2', 'Juan Huamán', '40000002', 'vecino2@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b2', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v3', 'María Rojas', '40000003', 'vecino3@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b3', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v4', 'Carlos Poma', '40000004', 'vecino4@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b4', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v5', 'Lucía Ccanto', '40000005', 'vecino5@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b5', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v6', 'Pedro Mendoza', '40000006', 'vecino6@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b6', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v7', 'Ana Taipe', '40000007', 'vecino7@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b7', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v8', 'Luis Cárdenas', '40000008', 'vecino8@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b8', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v9', 'Elena Soto', '40000009', 'vecino9@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b9', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v10', 'Jorge Inga', '40000010', 'vecino10@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b1', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v11', 'Carmen Ríos', '40000011', 'vecino11@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b2', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v12', 'Raúl Chávez', '40000012', 'vecino12@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b3', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v13', 'Sofía Yupanqui', '40000013', 'vecino13@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b4', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v14', 'Diego Ramos', '40000014', 'vecino14@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b5', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v15', 'Patricia Vila', '40000015', 'vecino15@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b6', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v16', 'Julio Ccahuana', '40000016', 'vecino16@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b7', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v17', 'Marisol Laura', '40000017', 'vecino17@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b8', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v18', 'Percy Quispe', '40000018', 'vecino18@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b9', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v19', 'Yolanda Canchanya', '40000019', 'vecino19@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b1', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v20', 'Fredy Baldeón', '40000020', 'vecino20@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b2', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v21', 'Norma Pariona', '40000021', 'vecino21@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b3', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v22', 'Alfredo Yupanqui', '40000022', 'vecino22@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b4', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v23', 'Karina Camarena', '40000023', 'vecino23@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b5', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v24', 'Rubén Sulca', '40000024', 'vecino24@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b6', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v25', 'Betty Paucar', '40000025', 'vecino25@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b7', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v26', 'Héctor Contreras', '40000026', 'vecino26@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b8', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v27', 'Milagros Rojas', '40000027', 'vecino27@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b9', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v28', 'Óscar Espinoza', '40000028', 'vecino28@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b1', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v29', 'Diana Aylas', '40000029', 'vecino29@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b2', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v30', 'Wilmer Torres', '40000030', 'vecino30@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b3', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v31', 'Gladys Chuquillanqui', '40000031', 'vecino31@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b4', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v32', 'César Santos', '40000032', 'vecino32@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b5', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v33', 'Verónica Landa', '40000033', 'vecino33@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b6', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v34', 'Abelardo Ñahui', '40000034', 'vecino34@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b7', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v35', 'Roxana Cisneros', '40000035', 'vecino35@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b8', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v36', 'Teodoro Mucha', '40000036', 'vecino36@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b9', 'Verificado', 0, NULL, NULL, '2026-09-25 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v37', 'Miguel Arias', '40000037', 'pendiente1@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b4', 'Pendiente', 0, NULL, NULL, '2026-11-23 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v38', 'Gloria Palacios', '40000038', 'pendiente2@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b7', 'Pendiente', 0, NULL, NULL, '2026-11-22 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v39', 'Hugo Salazar', '40000039', 'pendiente3@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b6', 'Pendiente', 0, NULL, NULL, '2026-11-21 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('v40', 'Rita Campos', '40000040', 'pendiente4@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'vecino', 'b2', 'Pendiente', 0, NULL, NULL, '2026-11-20 01:45:40.596354+00', NULL);
-INSERT INTO public.usuarios VALUES ('m1', 'Gerencia de Seguridad Ciudadana', '00000001', 'muni@huancayo.gob.pe', '$argon2id$v=19$m=65536,t=3,p=4$2UrUV+nhavxkX010Bb53og$Kcis+5em1d9q2jgWPmklShD5wVJW7+6HH/v0PwZxVMY', 'municipalidad', NULL, 'Verificado', 0, NULL, NULL, '2026-08-26 01:45:40.596354+00', 'Municipalidad');
+INSERT INTO public.usuarios VALUES ('v1', 'Rosa Quispe', '40000001', 'vecino@barrio.com', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b1', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v2', 'Juan Huamán', '40000002', 'vecino2@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b2', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v3', 'María Rojas', '40000003', 'vecino3@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b3', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v4', 'Carlos Poma', '40000004', 'vecino4@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b4', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v5', 'Lucía Ccanto', '40000005', 'vecino5@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b5', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v6', 'Pedro Mendoza', '40000006', 'vecino6@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b6', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v7', 'Ana Taipe', '40000007', 'vecino7@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b7', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v8', 'Luis Cárdenas', '40000008', 'vecino8@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b8', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v9', 'Elena Soto', '40000009', 'vecino9@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b9', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v10', 'Jorge Inga', '40000010', 'vecino10@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b1', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v11', 'Carmen Ríos', '40000011', 'vecino11@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b2', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v12', 'Raúl Chávez', '40000012', 'vecino12@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b3', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v13', 'Sofía Yupanqui', '40000013', 'vecino13@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b4', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v14', 'Diego Ramos', '40000014', 'vecino14@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b5', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v15', 'Patricia Vila', '40000015', 'vecino15@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b6', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v16', 'Julio Ccahuana', '40000016', 'vecino16@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b7', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v17', 'Marisol Laura', '40000017', 'vecino17@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b8', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v18', 'Percy Quispe', '40000018', 'vecino18@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b9', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v19', 'Yolanda Canchanya', '40000019', 'vecino19@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b1', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v20', 'Fredy Baldeón', '40000020', 'vecino20@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b2', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v21', 'Norma Pariona', '40000021', 'vecino21@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b3', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v22', 'Alfredo Yupanqui', '40000022', 'vecino22@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b4', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v23', 'Karina Camarena', '40000023', 'vecino23@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b5', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v24', 'Rubén Sulca', '40000024', 'vecino24@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b6', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v25', 'Betty Paucar', '40000025', 'vecino25@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b7', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v26', 'Héctor Contreras', '40000026', 'vecino26@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b8', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v27', 'Milagros Rojas', '40000027', 'vecino27@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b9', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v28', 'Óscar Espinoza', '40000028', 'vecino28@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b1', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v29', 'Diana Aylas', '40000029', 'vecino29@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b2', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v30', 'Wilmer Torres', '40000030', 'vecino30@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b3', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v31', 'Gladys Chuquillanqui', '40000031', 'vecino31@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b4', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v32', 'César Santos', '40000032', 'vecino32@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b5', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v33', 'Verónica Landa', '40000033', 'vecino33@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b6', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v34', 'Abelardo Ñahui', '40000034', 'vecino34@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b7', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v35', 'Roxana Cisneros', '40000035', 'vecino35@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b8', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v36', 'Teodoro Mucha', '40000036', 'vecino36@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b9', 'Verificado', 0, NULL, NULL, '2026-09-29 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v37', 'Miguel Arias', '40000037', 'pendiente1@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b4', 'Pendiente', 0, NULL, NULL, '2026-11-27 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v38', 'Gloria Palacios', '40000038', 'pendiente2@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b7', 'Pendiente', 0, NULL, NULL, '2026-11-26 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v39', 'Hugo Salazar', '40000039', 'pendiente3@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b6', 'Pendiente', 0, NULL, NULL, '2026-11-25 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('v40', 'Rita Campos', '40000040', 'pendiente4@radar.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 1, 'b2', 'Pendiente', 0, NULL, NULL, '2026-11-24 02:41:57.607898+00', NULL);
+INSERT INTO public.usuarios VALUES ('m1', 'Gerencia de Seguridad Ciudadana', '00000001', 'muni@huancayo.gob.pe', '$argon2id$v=19$m=65536,t=3,p=4$LxbdJ1i1KN+2KS/rsGr6Wg$SLFKYhZiGxNQ23CHPKwmzl1RhKhMftv8Sl1LJ0uUmuA', 2, NULL, 'Verificado', 0, NULL, NULL, '2026-08-30 02:41:57.607898+00', 'Municipalidad');
 
 
 --
@@ -1372,7 +1393,7 @@ SELECT pg_catalog.setval('public.seq_acciones', 18, true);
 -- Name: seq_alertas; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.seq_alertas', 2, true);
+SELECT pg_catalog.setval('public.seq_alertas', 1, true);
 
 
 --
@@ -1409,14 +1430,6 @@ SELECT pg_catalog.setval('public.seq_usuarios_vecinos', 40, true);
 
 ALTER TABLE ONLY public.acciones
     ADD CONSTRAINT acciones_pkey PRIMARY KEY (id);
-
-
---
--- Name: alertas alertas_id_barrio_key; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alertas
-    ADD CONSTRAINT alertas_id_barrio_key UNIQUE (id_barrio);
 
 
 --
@@ -1500,6 +1513,30 @@ ALTER TABLE ONLY public.reportes
 
 
 --
+-- Name: roles roles_nombre_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.roles
+    ADD CONSTRAINT roles_nombre_key UNIQUE (nombre);
+
+
+--
+-- Name: roles roles_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.roles
+    ADD CONSTRAINT roles_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: reportes uq_reportes_id_barrio; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.reportes
+    ADD CONSTRAINT uq_reportes_id_barrio UNIQUE (id, id_barrio);
+
+
+--
 -- Name: usuarios usuarios_correo_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1553,17 +1590,24 @@ CREATE INDEX idx_acciones_reporte ON public.acciones USING btree (id_reporte);
 
 
 --
+-- Name: idx_alertas_expira; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_alertas_expira ON public.alertas USING btree (expira);
+
+
+--
+-- Name: idx_alertas_usuario; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_alertas_usuario ON public.alertas USING btree (id_usuario, inicio DESC);
+
+
+--
 -- Name: idx_codigos_barrio_barrio; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX idx_codigos_barrio_barrio ON public.codigos_barrio USING btree (id_barrio);
-
-
---
--- Name: idx_iniciativas_barrio; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX idx_iniciativas_barrio ON public.iniciativas USING btree (id_barrio);
 
 
 --
@@ -1616,6 +1660,13 @@ CREATE INDEX idx_usuarios_estado ON public.usuarios USING btree (estado);
 
 
 --
+-- Name: idx_usuarios_rol; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_usuarios_rol ON public.usuarios USING btree (id_rol);
+
+
+--
 -- Name: acciones acciones_id_autoridad_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1632,27 +1683,11 @@ ALTER TABLE ONLY public.acciones
 
 
 --
--- Name: acciones acciones_id_reporte_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.acciones
-    ADD CONSTRAINT acciones_id_reporte_fkey FOREIGN KEY (id_reporte) REFERENCES public.reportes(id) ON DELETE SET NULL;
-
-
---
--- Name: alertas alertas_id_barrio_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.alertas
-    ADD CONSTRAINT alertas_id_barrio_fkey FOREIGN KEY (id_barrio) REFERENCES public.barrios(id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-
---
 -- Name: alertas alertas_id_usuario_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.alertas
-    ADD CONSTRAINT alertas_id_usuario_fkey FOREIGN KEY (id_usuario) REFERENCES public.usuarios(id) ON UPDATE CASCADE ON DELETE SET NULL;
+    ADD CONSTRAINT alertas_id_usuario_fkey FOREIGN KEY (id_usuario) REFERENCES public.usuarios(id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -1680,6 +1715,14 @@ ALTER TABLE ONLY public.denuncias_reporte
 
 
 --
+-- Name: acciones fk_acciones_reporte; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.acciones
+    ADD CONSTRAINT fk_acciones_reporte FOREIGN KEY (id_reporte, id_barrio) REFERENCES public.reportes(id, id_barrio) ON UPDATE CASCADE ON DELETE SET NULL (id_reporte);
+
+
+--
 -- Name: iniciativa_participantes iniciativa_participantes_id_iniciativa_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1693,14 +1736,6 @@ ALTER TABLE ONLY public.iniciativa_participantes
 
 ALTER TABLE ONLY public.iniciativa_participantes
     ADD CONSTRAINT iniciativa_participantes_id_usuario_fkey FOREIGN KEY (id_usuario) REFERENCES public.usuarios(id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-
---
--- Name: iniciativas iniciativas_id_barrio_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.iniciativas
-    ADD CONSTRAINT iniciativas_id_barrio_fkey FOREIGN KEY (id_barrio) REFERENCES public.barrios(id) ON UPDATE CASCADE;
 
 
 --
@@ -1752,6 +1787,14 @@ ALTER TABLE ONLY public.usuarios
 
 
 --
+-- Name: usuarios usuarios_id_rol_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.usuarios
+    ADD CONSTRAINT usuarios_id_rol_fkey FOREIGN KEY (id_rol) REFERENCES public.roles(id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
 -- Name: votos_reporte votos_reporte_id_reporte_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1770,6 +1813,4 @@ ALTER TABLE ONLY public.votos_reporte
 --
 -- PostgreSQL database dump complete
 --
-
-\unrestrict eCgp1N9fh5Jrf1AEH6h1cQ1sg98gkjDM0OY0ktlPQhMFM7htbyajOzt4KwvdDZk
 
