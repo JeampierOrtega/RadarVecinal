@@ -6,10 +6,17 @@ from backend.db import conexion
 from backend.repositories.secuencias import siguiente_id
 from backend.schemas.acciones import Accion
 
-# Columnas en el mismo orden y con los mismos nombres que el modelo Pydantic.
-_COLUMNAS = """
-    id, id_barrio, id_autoridad, institucion, tipo, titulo, descripcion, fecha,
-    estado, fotos, id_reporte, fecha_registro, temperatura_al_completar
+# La institución ya no es una columna de `acciones`: se obtiene de la autoridad.
+# La FK compuesta (id_reporte, id_barrio) garantiza que una acción ligada a un
+# reporte viva en el mismo barrio que el reporte.
+_SELECT = """
+    SELECT a.id, a.id_barrio, a.id_autoridad,
+           coalesce(u.institucion, 'Municipalidad') AS institucion,
+           a.tipo, a.titulo, a.descripcion, a.fecha,
+           a.estado, a.fotos, a.id_reporte, a.fecha_registro,
+           a.temperatura_al_completar
+      FROM acciones a
+      JOIN usuarios u ON u.id = a.id_autoridad
 """
 
 
@@ -21,13 +28,13 @@ class AccionRepository:
 
     def list(self) -> list[Accion]:
         with conexion() as conn:
-            filas = conn.execute(f"SELECT {_COLUMNAS} FROM acciones").fetchall()
+            filas = conn.execute(_SELECT).fetchall()
         return [Accion(**fila) for fila in filas]
 
     def get(self, id_accion: str, conn: Connection | None = None) -> Accion | None:
         with conexion(conn) as actual:
             fila = actual.execute(
-                f"SELECT {_COLUMNAS} FROM acciones WHERE id = %s", (id_accion,)
+                f"{_SELECT} WHERE a.id = %s", (id_accion,)
             ).fetchone()
         return Accion(**fila) if fila else None
 
@@ -36,17 +43,16 @@ class AccionRepository:
             conn.execute(
                 """
                 INSERT INTO acciones
-                    (id, id_barrio, id_autoridad, institucion, tipo, titulo,
+                    (id, id_barrio, id_autoridad, tipo, titulo,
                      descripcion, fecha, estado, fotos, id_reporte, fecha_registro,
                      temperatura_al_completar)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (id) DO NOTHING
                 """,
                 (
                     accion.id,
                     accion.id_barrio,
                     accion.id_autoridad,
-                    accion.institucion,
                     accion.tipo,
                     accion.titulo,
                     accion.descripcion,
@@ -58,21 +64,21 @@ class AccionRepository:
                     accion.temperatura_al_completar,
                 ),
             )
-        return accion
+            fila = conn.execute(f"{_SELECT} WHERE a.id = %s", (accion.id,)).fetchone()
+        return Accion(**fila)
 
     def update(self, accion: Accion) -> Accion:
         with conexion() as conn:
             conn.execute(
                 """
                 UPDATE acciones
-                   SET id_barrio = %s, institucion = %s, tipo = %s, titulo = %s,
+                   SET id_barrio = %s, tipo = %s, titulo = %s,
                        descripcion = %s, fecha = %s, estado = %s, fotos = %s,
                        id_reporte = %s, temperatura_al_completar = %s
                  WHERE id = %s
                 """,
                 (
                     accion.id_barrio,
-                    accion.institucion,
                     accion.tipo,
                     accion.titulo,
                     accion.descripcion,
@@ -84,7 +90,8 @@ class AccionRepository:
                     accion.id,
                 ),
             )
-        return accion
+            fila = conn.execute(f"{_SELECT} WHERE a.id = %s", (accion.id,)).fetchone()
+        return Accion(**fila)
 
     def delete(self, id_accion: str) -> bool:
         # Las noticias leídas asociadas se borran en cascada.

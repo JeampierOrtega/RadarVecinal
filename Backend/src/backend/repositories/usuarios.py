@@ -6,11 +6,15 @@ from backend.db import conexion
 from backend.repositories.secuencias import siguiente_id
 from backend.schemas.usuarios import UsuarioDB
 
-# Columnas en el mismo orden y con los mismos nombres que el modelo Pydantic.
-_COLUMNAS = (
-    "id, nombre, dni, correo, clave_hash, rol, id_barrio, estado, fecha_registro, institucion, "
-    "strikes, suspendido_hasta, motivo_sancion"
-)
+# El rol ya no es una columna de `usuarios`: se obtiene de `roles` con un JOIN y se
+# expone con el mismo nombre (`rol`) que espera el modelo Pydantic y la API.
+_SELECT = """
+    SELECT u.id, u.nombre, u.dni, u.correo, u.clave_hash, r.nombre AS rol,
+           u.id_barrio, u.estado, u.fecha_registro, u.institucion,
+           u.strikes, u.suspendido_hasta, u.motivo_sancion
+      FROM usuarios u
+      JOIN roles r ON r.id = u.id_rol
+"""
 
 _SECUENCIAS = {
     "vecino": ("v", "seq_usuarios_vecinos"),
@@ -28,20 +32,20 @@ class UsuarioRepository:
 
     def list(self) -> list[UsuarioDB]:
         with conexion() as conn:
-            filas = conn.execute(f"SELECT {_COLUMNAS} FROM usuarios").fetchall()
+            filas = conn.execute(_SELECT).fetchall()
         return [UsuarioDB(**fila) for fila in filas]
 
     def get(self, id_usuario: str, conn: Connection | None = None) -> UsuarioDB | None:
         with conexion(conn) as actual:
             fila = actual.execute(
-                f"SELECT {_COLUMNAS} FROM usuarios WHERE id = %s", (id_usuario,)
+                f"{_SELECT} WHERE u.id = %s", (id_usuario,)
             ).fetchone()
         return UsuarioDB(**fila) if fila else None
 
     def get_by_correo(self, correo: str) -> UsuarioDB | None:
         with conexion() as conn:
             fila = conn.execute(
-                f"SELECT {_COLUMNAS} FROM usuarios WHERE lower(correo) = lower(%s)",
+                f"{_SELECT} WHERE lower(u.correo) = lower(%s)",
                 (correo,),
             ).fetchone()
         return UsuarioDB(**fila) if fila else None
@@ -49,7 +53,7 @@ class UsuarioRepository:
     def get_by_dni(self, dni: str) -> UsuarioDB | None:
         with conexion() as conn:
             fila = conn.execute(
-                f"SELECT {_COLUMNAS} FROM usuarios WHERE dni = %s",
+                f"{_SELECT} WHERE u.dni = %s",
                 (dni.strip(),),
             ).fetchone()
         return UsuarioDB(**fila) if fila else None
@@ -59,9 +63,11 @@ class UsuarioRepository:
             conn.execute(
                 """
                 INSERT INTO usuarios
-                    (id, nombre, dni, correo, clave_hash, rol, id_barrio, estado,
+                    (id, nombre, dni, correo, clave_hash, id_rol, id_barrio, estado,
                      fecha_registro, institucion, strikes, suspendido_hasta, motivo_sancion)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s,
+                        (SELECT id FROM roles WHERE nombre = %s),
+                        %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (id) DO NOTHING
                 """,
                 (
@@ -87,7 +93,8 @@ class UsuarioRepository:
             conn.execute(
                 """
                 UPDATE usuarios
-                   SET nombre = %s, dni = %s, correo = %s, clave_hash = %s, rol = %s,
+                   SET nombre = %s, dni = %s, correo = %s, clave_hash = %s,
+                       id_rol = (SELECT id FROM roles WHERE nombre = %s),
                        id_barrio = %s, estado = %s, institucion = %s,
                        strikes = %s, suspendido_hasta = %s, motivo_sancion = %s
                  WHERE id = %s

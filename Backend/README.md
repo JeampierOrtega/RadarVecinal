@@ -11,14 +11,16 @@ La base `radar_vecinal` corre en Docker y escucha en `localhost:5432`.
 docker start <nombre-del-contenedor>
 ```
 
-Si necesitas crear la base desde cero, ejecuta el esquema (¡elimina y vuelve a crear las
-tablas!) y confirma que los 12 barrios quedaron cargados:
+Si necesitas crear la base desde cero, ejecuta el esquema v2 y luego los barrios
+(¡el esquema elimina y vuelve a crear las tablas!):
 
 ```bash
 docker exec -i <nombre-del-contenedor> psql -U radar -d radar_vecinal < ../db/schema.sql
+docker exec -i <nombre-del-contenedor> psql -U radar -d radar_vecinal < ../db/02_barrios.sql
 ```
 
-La aplicación **no** crea barrios ni tablas: asume que `db/schema.sql` ya se ejecutó.
+La aplicación **no** crea tablas ni barrios: asume que `db/schema.sql` y `db/02_barrios.sql`
+ya se ejecutaron. `schema.sql` también inserta los dos roles (`1 = vecino`, `2 = municipalidad`).
 
 ## 2. Variables de entorno
 
@@ -38,32 +40,54 @@ cp .env.example .env
 
 `.env` está en `.gitignore`; no subas credenciales reales al repositorio.
 
-## 3. Migración de una base existente (Argon2id + secuencias)
+## 3. Migración de una base existente (esquema v2)
 
-El backend nuevo necesita las seis secuencias de IDs y las FKs de `usuarios(id)` con
-`ON UPDATE CASCADE`. En una base que ya tiene datos, ejecuta en DBeaver:
+El backend nuevo espera el esquema v2: tabla `roles`, `usuarios.id_rol`, iniciativas y
+alertas sin `id_barrio`, acciones sin `institucion` y la FK compuesta de acciones hacia
+reportes. En una base que ya tiene datos:
 
-```text
-db/migrar_argon2_y_secuencias.sql
-```
+1. Respaldá la base con un `pg_dump` completo de `radar_vecinal`.
+2. **Detené el backend.**
+3. En DBeaver ejecutá `db/migrar_roles_y_relaciones.sql` (es re-ejecutable y va en una
+   transacción). Crea `roles`/`id_rol`, agrega `uq_reportes_id_barrio`, corrige el barrio
+   de las acciones, agrega la FK compuesta, elimina `acciones.institucion`, elimina
+   `iniciativas.id_barrio` y `alertas.id_barrio` (reasignando creadores/autores demo) y
+   borra los índices redundantes.
+4. Ejecutá `db/Vistas.sql` para recrear las vistas v2 (`v_usuarios`, `v_acciones`,
+   `v_iniciativas`, `v_alertas_activas`, etc.).
+5. Verificá con las consultas de abajo.
+6. Recién entonces `uv run backend`.
 
-**Antes de arrancar el backend.** Respaldá primero la base (un `pg_dump` completo de
-`radar_vecinal`). El script es re-ejecutable, va en una transacción y termina con consultas
-de verificación comentadas. El orden correcto es:
+Los scripts puntuales anteriores (`migrar_argon2_y_secuencias.sql`,
+`agregar_dni_y_codigos_barrio.sql`, etc.) están en `db/historico/` y **no deben
+ejecutarse**: ya están incorporados al esquema o a la migración v2.
 
-1. Respaldar la base.
-2. Ejecutar `db/migrar_argon2_y_secuencias.sql` en DBeaver.
-3. Ejecutar las consultas de verificación del final del script.
-4. Recién entonces `uv run backend`.
-
-En una base nueva, `db/schema.sql` ya crea las secuencias y las 8 FKs con `ON UPDATE
-CASCADE`; no hace falta el script de migración.
+En una base nueva, `db/schema.sql` (v2) + `db/02_barrios.sql` ya crean todo; no hace falta
+la migración.
 
 ### Comprobar en DBeaver
 
 ```sql
+-- Roles: deben ser exactamente 1 = vecino y 2 = municipalidad
+SELECT id, nombre FROM roles ORDER BY id;
+
+-- Columnas viejas: no debe devolver filas
+SELECT table_name, column_name
+  FROM information_schema.columns
+ WHERE table_schema = 'public'
+   AND ((table_name = 'usuarios'  AND column_name = 'rol')
+     OR (table_name = 'acciones'  AND column_name = 'institucion')
+     OR (table_name = 'iniciativas' AND column_name = 'id_barrio')
+     OR (table_name = 'alertas'   AND column_name = 'id_barrio'));
+
+-- Restricciones nuevas: deben aparecer uq_reportes_id_barrio y fk_acciones_reporte
+SELECT conname FROM pg_constraint
+ WHERE conname IN ('uq_reportes_id_barrio', 'fk_acciones_reporte');
+
 -- IDs de usuario fuera de formato: debe devolver 0 filas
-SELECT id, rol FROM usuarios WHERE id !~ '^(v|m)[0-9]+$';
+SELECT u.id, r.nombre AS rol
+  FROM usuarios u JOIN roles r ON r.id = u.id_rol
+ WHERE u.id !~ '^(v|m)[0-9]+$';
 
 -- Hashes
 SELECT count(*) FILTER (WHERE clave_hash LIKE '$argon2id$%') AS argon2id,
@@ -95,7 +119,7 @@ secuencias con `setval` para que los IDs nuevos no choquen con los fijos de la d
 
 Docs interactivas: <http://127.0.0.1:8000/docs>
 
-## 5. Contraseñas e IDs
+## 5. Contraseñas, IDs y modelo v2
 
 - `src/backend/core/seguridad.py` centraliza el hashing: Argon2id con los parámetros por
   defecto de `argon2-cffi`. Los SHA-256 heredados se aceptan una vez y se reemplazan por
@@ -103,6 +127,18 @@ Docs interactivas: <http://127.0.0.1:8000/docs>
 - Los IDs nuevos usan `<prefijo><número>`: `v`, `m`, `r`, `a`, `i` y `al`, generados con
   `nextval` de `seq_usuarios_vecinos`, `seq_usuarios_municipalidad`, `seq_reportes`,
   `seq_acciones`, `seq_iniciativas` y `seq_alertas`. Puede haber huecos.
+- El rol vive en `roles` y `usuarios.id_rol`; la API sigue devolviendo
+  `rol: "vecino" | "municipalidad"` (JOIN en el repositorio).
+- El barrio de una iniciativa es el de su creador y el de una alerta es el de quien la
+  activó. No se guardan como columnas: salen de `usuarios.id_barrio` con JOIN.
+- `alertas` es un historial: cada activación es una fila y la activa es la que tiene
+  `expira > now()`. El servicio garantiza una sola activa por barrio con
+  `pg_advisory_xact_lock(hashtext(id_barrio))` dentro de una transacción.
+- La institución de una acción sale de `usuarios.institucion` de su autoridad
+  (`COALESCE(..., 'Municipalidad')`). Si la acción responde a un reporte, la FK compuesta
+  `(id_reporte, id_barrio)` exige el barrio del reporte.
+- Cambiar de barrio con iniciativas en `Propuesta`/`En curso` o con una alerta activa
+  devuelve **409**; sin esas dependencias se permite.
 
 ## Cuentas de demostración
 

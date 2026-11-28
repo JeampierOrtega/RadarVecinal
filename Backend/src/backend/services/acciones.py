@@ -60,7 +60,13 @@ class AccionService:
             raise SolicitudIncorrectaError("Selecciona un barrio válido.")
 
     def _barrio_del_reporte(self, id_reporte: str | None) -> str | None:
-        """Si la acción responde a un reporte, se valida y se usa el barrio del reporte."""
+        """Si la acción responde a un reporte, se valida y se usa el barrio del reporte.
+
+        La tabla `acciones` tiene una FK compuesta `(id_reporte, id_barrio)` hacia
+        `reportes (id, id_barrio)`: ambos valores deben viajar juntos en el mismo
+        INSERT/UPDATE. Por eso el barrio del reporte siempre tiene prioridad sobre el
+        que mande el cliente; si el reporte no existe, el error 404 es explícito.
+        """
         if not id_reporte:
             return None
         reporte = self._reportes.get(id_reporte)
