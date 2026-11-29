@@ -38,33 +38,179 @@
 </div>
 
 <div class="row g-3">
-  @for (
-    grafico of [
-      { t: 'Reportes por barrio', d: porBarrio() },
-      { t: 'Reportes por tipo', d: porTipo() },
-      { t: 'Reportes por mes', d: porMes() },
-    ];
-    track grafico.t
-  ) {
-    <div class="col-12 col-lg-4">
-      <div class="card p-3 h-100">
-        <h3 class="h6 fw-bold">
-          <i class="bi bi-bar-chart-line text-acento me-1"></i>{{ grafico.t }}
+  <!-- 1. Reportes por barrio -->
+  <div class="col-12 col-lg-4">
+    <div class="card p-3 h-100">
+      <div class="d-flex align-items-center justify-content-between mb-3">
+        <h3 class="h6 fw-bold mb-0">
+          <i class="bi bi-geo-alt text-acento me-1"></i>Reportes por barrio
         </h3>
-        @for (b of grafico.d; track b.nombre) {
-          <div class="small d-flex justify-content-between">
-            <span class="text-truncate">{{ b.nombre }}</span
-            ><strong>{{ b.valor }}</strong>
-          </div>
-          <div class="progress mb-2" style="height: 0.45rem">
-            <div class="progress-bar" [style.width.%]="b.porcentaje"></div>
-          </div>
-        } @empty {
-          <p class="small text-secondary mb-0">Sin datos.</p>
-        }
+        <span class="badge text-bg-light border text-secondary small">Barras</span>
+      </div>
+      <div class="position-relative py-1">
+        <!-- Líneas de cuadrícula verticales sutiles de fondo -->
+        <div
+          class="position-absolute h-100 d-flex pointer-events-none"
+          style="left: 36%; right: 38px; top: 0; z-index: 0"
+          aria-hidden="true"
+        >
+          <div class="col border-end border-dashed opacity-25" style="border-color: #94a3b8 !important"></div>
+          <div class="col border-end border-dashed opacity-25" style="border-color: #94a3b8 !important"></div>
+          <div class="col border-end border-dashed opacity-25" style="border-color: #94a3b8 !important"></div>
+          <div class="col border-end border-dashed opacity-25" style="border-color: #94a3b8 !important"></div>
+        </div>
+
+        <!-- Barras horizontales -->
+        <div class="d-flex flex-column gap-3 position-relative" style="z-index: 1">
+          @for (b of porBarrio(); track b.nombre) {
+            <div class="d-flex align-items-center gap-2">
+              <span
+                class="small fw-semibold text-dark text-start"
+                style="width: 36%; min-width: 90px; line-height: 1.25"
+              >
+                {{ b.nombre }}
+              </span>
+              <div class="d-flex align-items-center gap-2 flex-grow-1">
+                <div
+                  class="flex-grow-1 position-relative"
+                  style="height: 16px; background: #eef4f8; border-radius: 999px; overflow: hidden"
+                >
+                  <div
+                    class="h-100"
+                    [style.width.%]="b.porcentaje"
+                    [style.background]="b.color"
+                    style="border-radius: 999px; transition: width 0.35s ease; min-width: 6px"
+                  ></div>
+                </div>
+                <span class="fw-bold small text-dark flex-shrink-0 text-end" style="width: 28px">
+                  {{ b.valor }}
+                </span>
+              </div>
+            </div>
+          } @empty {
+            <p class="small text-secondary mb-0">Sin datos.</p>
+          }
+        </div>
       </div>
     </div>
-  }
+  </div>
+
+  <!-- 2. Reportes por tipo -->
+  <div class="col-12 col-lg-4">
+    <div class="card p-3 h-100">
+      <div class="d-flex align-items-center justify-content-between mb-3">
+        <h3 class="h6 fw-bold mb-0">
+          <i class="bi bi-tag text-acento me-1"></i>Reportes por tipo
+        </h3>
+        <span class="badge text-bg-light border text-secondary small">Barras</span>
+      </div>
+      <div class="position-relative py-1">
+        <!-- Líneas de cuadrícula verticales sutiles de fondo -->
+        <div
+          class="position-absolute h-100 d-flex pointer-events-none"
+          style="left: 36%; right: 38px; top: 0; z-index: 0"
+          aria-hidden="true"
+        >
+          <div class="col border-end border-dashed opacity-25" style="border-color: #94a3b8 !important"></div>
+          <div class="col border-end border-dashed opacity-25" style="border-color: #94a3b8 !important"></div>
+          <div class="col border-end border-dashed opacity-25" style="border-color: #94a3b8 !important"></div>
+          <div class="col border-end border-dashed opacity-25" style="border-color: #94a3b8 !important"></div>
+        </div>
+
+        <!-- Barras horizontales -->
+        <div class="d-flex flex-column gap-3 position-relative" style="z-index: 1">
+          @for (b of porTipo(); track b.nombre) {
+            <div class="d-flex align-items-center gap-2">
+              <span
+                class="small fw-semibold text-dark text-start"
+                style="width: 36%; min-width: 90px; line-height: 1.25"
+              >
+                {{ b.nombre }}
+              </span>
+              <div class="d-flex align-items-center gap-2 flex-grow-1">
+                <div
+                  class="flex-grow-1 position-relative"
+                  style="height: 16px; background: #eef4f8; border-radius: 999px; overflow: hidden"
+                >
+                  <div
+                    class="h-100"
+                    [style.width.%]="b.porcentaje"
+                    [style.background]="b.color"
+                    style="border-radius: 999px; transition: width 0.35s ease; min-width: 6px"
+                  ></div>
+                </div>
+                <span class="fw-bold small text-dark flex-shrink-0 text-end" style="width: 28px">
+                  {{ b.valor }}
+                </span>
+              </div>
+            </div>
+          } @empty {
+            <p class="small text-secondary mb-0">Sin datos.</p>
+          }
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Reportes por mes (Dona / Pastel) -->
+  <div class="col-12 col-lg-4">
+    <div class="card p-3 h-100">
+      <div class="d-flex align-items-center justify-content-between mb-3">
+        <h3 class="h6 fw-bold mb-0">
+          <i class="bi bi-pie-chart text-acento me-1"></i>Reportes por mes
+        </h3>
+        <span class="badge text-bg-light border text-secondary small">Pastel</span>
+      </div>
+
+      @if (mesesDona().length) {
+        <div class="d-flex flex-column align-items-center">
+          <!-- Gráfico de Dona -->
+          <div
+            class="dona-grafico mb-3 position-relative"
+            [style.background]="gradienteDona()"
+            style="width: 155px; height: 155px; border-radius: 50%; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08)"
+          >
+            <div
+              class="position-absolute bg-white rounded-circle d-flex flex-column align-items-center justify-content-center"
+              style="inset: 24px; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.06)"
+            >
+              <span class="fs-4 fw-bold text-dark lh-1">{{ resumen().total }}</span>
+              <span class="text-secondary" style="font-size: 0.68rem; font-weight: 600">reportes</span>
+            </div>
+          </div>
+
+          <!-- Leyenda clara con cantidades y porcentajes -->
+          <div class="d-flex flex-column gap-2 w-100">
+            @for (m of mesesDona(); track m.nombre) {
+              <div
+                class="d-flex align-items-center justify-content-between p-2 rounded-2"
+                style="background: #f8fafc; border: 1px solid #f1f5f9"
+              >
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                  <span
+                    class="rounded-circle flex-shrink-0"
+                    [style.background]="m.color"
+                    style="width: 12px; height: 12px"
+                  ></span>
+                  <span class="fw-semibold text-dark text-truncate small">
+                    {{ m.etiqueta }}
+                  </span>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                  <span class="badge text-bg-light border fw-bold">{{ m.valor }}</span>
+                  <span class="fw-bold small text-secondary" style="min-width: 44px; text-align: right">
+                    {{ m.porcentaje.toFixed(1) }}%
+                  </span>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+      } @else {
+        <p class="small text-secondary mb-0">Sin datos.</p>
+      }
+    </div>
+  </div>
   <div class="col-12">
     <div class="card p-3">
       <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
