@@ -656,8 +656,8 @@ export class MapaCalor implements OnDestroy {
         color,
         fillColor: color,
         fillOpacity: seleccion === zona.id ? 0.38 : 0.22,
-        weight: seleccion === zona.id ? 3 : 1.5,
-        opacity: 0.92,
+        weight: seleccion === zona.id ? 4.5 : 3.5,
+        opacity: 1,
         dashArray: zona.nivel === 'verde' ? '3 5' : undefined,
       }).addTo(capas);
       if (!elegir) {
@@ -669,7 +669,7 @@ export class MapaCalor implements OnDestroy {
             direction: 'center',
             interactive: false,
             className: 'etiqueta-barrio',
-            opacity: 0.95,
+            opacity: 1,
           })
           .on('click', (e: Leaflet.LeafletMouseEvent) => {
             L.DomEvent.stopPropagation(e.originalEvent);
